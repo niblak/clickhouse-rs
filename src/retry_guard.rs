@@ -4,6 +4,7 @@ use log::warn;
 
 use crate::{
     errors::{DriverError, Error, Result},
+    pool::is_retriable_open_error,
     types::OptionsSource,
     Client, ClientHandle, Pool,
 };
@@ -65,7 +66,7 @@ pub(crate) async fn retry_guard(
                         );
                     }
                 }
-                if attempt >= max_attempt {
+                if attempt >= max_attempt || (pool.is_some() && retried_by_pool_open(&err)) {
                     return Err(err);
                 }
 
@@ -88,6 +89,11 @@ pub(crate) async fn retry_guard(
 
 fn is_timeout(err: &Error) -> bool {
     matches!(err, Error::Driver(DriverError::Timeout))
+}
+
+// A pooled reconnect already spent the pool's open retries on these errors.
+fn retried_by_pool_open(err: &Error) -> bool {
+    matches!(err, Error::Io(err) if is_retriable_open_error(err.kind()))
 }
 
 async fn check(c: &mut ClientHandle) -> Result<()> {
